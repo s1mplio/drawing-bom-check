@@ -1,5 +1,8 @@
 import { useMemo, useRef, useState } from "react";
 
+// The hosted demo runs on Vercel, which accepts up to 4.5 MB per request.
+const MAX_UPLOAD = 4 * 1024 * 1024;
+
 const KIND_HELP = {
   stale_revision: "The drawing is an older revision than the BOM expects.",
   missing_in_bom: "A part shown on the drawing is not in the BOM.",
@@ -114,6 +117,12 @@ export default function App() {
       if (sample) {
         res = await fetch("/api/check/sample", { method: "POST" });
       } else {
+        const total = [...drawings, ...bom].reduce((n, f) => n + f.size, 0);
+        if (total > MAX_UPLOAD) {
+          throw new Error(
+            `These files add up to ${(total / 1048576).toFixed(1)} MB. The online demo takes up to 4 MB at a time, so upload fewer drawings per check.`
+          );
+        }
         const form = new FormData();
         drawings.forEach((f) => form.append("drawings", f));
         form.append("bom", bom[0]);
@@ -179,7 +188,7 @@ export default function App() {
         <p className="fine">
           BOM columns: drawing_no, drawing_rev, part_no, description, qty. Drawings need a text
           layer (scans need the Azure reader described in the README). Files are checked and then
-          deleted; nothing is stored.
+          deleted; nothing is stored. Up to 4 MB per check.
         </p>
         {error && <p className="error">{error}</p>}
       </section>

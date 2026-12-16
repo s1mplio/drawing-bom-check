@@ -5,9 +5,11 @@
 POST /api/check        upload drawing PDFs and one BOM file (CSV or Excel)
 POST /api/check/sample run the checks on the bundled sample set
 GET  /api/sample.zip   download the sample drawings and BOM to try uploading
-The built React app (web/dist) is served at / when it exists.
+The built React page lives in public/. On Vercel the CDN serves it; locally
+this app serves it too, so one `uvicorn app:app` runs everything.
 """
 import io
+import os
 import re
 import tempfile
 import zipfile
@@ -21,10 +23,10 @@ from drawcheck.service import check_files
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
-WEB = ROOT / "web" / "dist"
+WEB = ROOT / "public"
 
 MAX_FILES = 50
-MAX_BYTES = 10 * 1024 * 1024     # per file
+MAX_BYTES = 10 * 1024 * 1024     # per file (Vercel caps a whole request at 4.5 MB)
 BOM_TYPES = {".csv", ".xlsx", ".xls"}
 
 app = FastAPI(title="Drawing and BOM check")
@@ -97,12 +99,11 @@ def sample_zip():
                              headers={"Content-Disposition": "attachment; filename=drawing-bom-sample.zip"})
 
 
-if WEB.exists():
-    app.mount("/assets", StaticFiles(directory=WEB / "assets"), name="assets")
+@app.get("/", include_in_schema=False)
+def index():
+    return FileResponse(WEB / "index.html")
 
-    @app.get("/{path:path}")
-    def spa(path: str):
-        target = (WEB / path).resolve()
-        if path and target.is_file() and WEB.resolve() in target.parents:
-            return FileResponse(target)
-        return FileResponse(WEB / "index.html")
+
+# Locally, serve the rest of the built page. On Vercel the CDN does this.
+if WEB.exists() and not os.environ.get("VERCEL"):
+    app.mount("/assets", StaticFiles(directory=WEB / "assets"), name="assets")

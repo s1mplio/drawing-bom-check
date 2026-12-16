@@ -24,7 +24,7 @@ A drawing has a **title block** (drawing number, revision, material) and a **par
 ## Run it
 
 ```bash
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 python run_demo.py
 python run_demo.py --ask "which drawings use part KEY-0806 at revision A?"
 python -m pytest -q
@@ -47,20 +47,17 @@ Caught 5 of 5 planted mistakes, 0 false alarms (precision 100%, recall 100%)
 A React page where you upload drawing PDFs and a BOM (CSV or Excel), and it shows every mismatch with the cropped row from the drawing, the BOM value, and **Real mistake** / **False alarm** buttons. **Try with sample files** runs the bundled set in one click, and **Download sample files** gives you the same files to upload yourself.
 
 ```bash
-# one command: build the page and serve it with the API on http://localhost:8000
-docker build -t drawing-bom-check .
-docker run -p 8000:8000 drawing-bom-check
+pip install -r requirements-dev.txt
+uvicorn app:app --reload      # page and API on http://localhost:8000
 ```
 
-Or run the two parts separately while developing:
+To change the page, edit `web/src`, then `cd web && npm install && npm run build`. The build goes to `public/`, which is committed so the deploy needs no Node step. `npm run dev` gives a live-reloading page on :5173 that calls the API on :8000.
 
-```bash
-pip install -r requirements.txt
-uvicorn api.app:app --reload          # API on :8000
-cd web && npm install && npm run dev   # React page on :5173, calls the API
-```
+### Put it online with Vercel
 
-To put it online for free, create a Render web service from this repo: Render reads `render.yaml` and builds the Dockerfile. The free plan sleeps after 15 minutes without visits, so the first visit after that takes about a minute.
+Import this repo in Vercel and deploy with the default settings. Vercel finds FastAPI in `requirements.txt`, runs the app from `app.py` as one Python function, and serves `public/` from its CDN. `vercel.json` sets a 60 second limit and keeps dev files out of the function.
+
+Limits on the free plan: one check can upload up to **4.5 MB** in total (the page stops at 4 MB with a clear message), and a check must finish within 60 seconds. The 10 sample drawings are 40 KB together, so this only matters for large real drawings. The `Dockerfile` runs the same app anywhere without those limits.
 
 API:
 
@@ -100,10 +97,12 @@ drawcheck/ask.py           offline question answering
 drawcheck/agent.py         optional LangGraph agent with read-only tools
 drawcheck/evaluate.py      precision and recall against planted mistakes
 drawcheck/service.py       one call that runs everything and returns JSON
-api/app.py                 FastAPI: upload endpoint, sample run, serves the React build
+app.py                     entry point for Vercel and uvicorn
+api/app.py                 FastAPI: upload endpoint, sample run, serves the page
+public/                    the built React page
 web/src/App.jsx            React page: upload, flag cards, review, export
-Dockerfile                 builds the page and serves page + API in one container
-render.yaml                free Render deploy of the Dockerfile
+vercel.json                Vercel function settings
+Dockerfile                 page + API in one container
 run_demo.py                runs everything from the command line
 ```
 

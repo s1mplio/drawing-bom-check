@@ -1,7 +1,0 @@
-# Render blueprint: one free web service built from the Dockerfile.
-services:
-  - type: web
-    name: drawing-bom-check
-    runtime: docker
-    plan: free
-    healthCheckPath: /api/health
