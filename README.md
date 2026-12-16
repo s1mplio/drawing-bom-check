@@ -42,6 +42,34 @@ Read 10 drawings, 30 part lines
 Caught 5 of 5 planted mistakes, 0 false alarms (precision 100%, recall 100%)
 ```
 
+## Web app
+
+A React page where you upload drawing PDFs and a BOM (CSV or Excel), and it shows every mismatch with the cropped row from the drawing, the BOM value, and **Real mistake** / **False alarm** buttons. **Try with sample files** runs the bundled set in one click, and **Download sample files** gives you the same files to upload yourself.
+
+```bash
+# one command: build the page and serve it with the API on http://localhost:8000
+docker build -t drawing-bom-check .
+docker run -p 8000:8000 drawing-bom-check
+```
+
+Or run the two parts separately while developing:
+
+```bash
+pip install -r requirements.txt
+uvicorn api.app:app --reload          # API on :8000
+cd web && npm install && npm run dev   # React page on :5173, calls the API
+```
+
+API:
+
+| Endpoint | What it does |
+|---|---|
+| `POST /api/check` | form fields `drawings` (one or more PDFs) and `bom` (CSV, XLSX or XLS); returns flags with evidence crops |
+| `POST /api/check/sample` | runs the bundled sample set and scores it against the planted mistakes |
+| `GET /api/sample.zip` | the sample drawings and BOM |
+
+BOM columns: `drawing_no, drawing_rev, part_no, description, qty`. Uploaded files are checked in a temporary folder and deleted straight after; nothing is stored. A PDF that can't be read is reported and the rest are still checked.
+
 ## The sample data
 
 `data/generate_samples.py` makes 10 self-made drawings and a BOM with 5 planted mistakes, listed in `data/ground_truth.json`. It also adds harmless formatting noise (`brk 0042`, `HSG2201`) that must not be flagged. No real company drawings are used.
@@ -69,11 +97,15 @@ drawcheck/review.py        review page with Accept / Reject
 drawcheck/ask.py           offline question answering
 drawcheck/agent.py         optional LangGraph agent with read-only tools
 drawcheck/evaluate.py      precision and recall against planted mistakes
-run_demo.py                runs everything
+drawcheck/service.py       one call that runs everything and returns JSON
+api/app.py                 FastAPI: upload endpoint, sample run, serves the React build
+web/src/App.jsx            React page: upload, flag cards, review, export
+Dockerfile                 builds the page and serves page + API in one container
+run_demo.py                runs everything from the command line
 ```
 
 ## Next steps
 
 - Try the Azure reader on scanned drawings and report per-field accuracy.
-- Serve the review page from a small FastAPI app on Azure Container Apps, saving decisions to a database.
+- Save review decisions to a database and feed them back as labelled data.
 - Load the graph into Neo4j and let the agent run read-only Cypher queries through an MCP tool.

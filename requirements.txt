@@ -1,6 +1,12 @@
 pdfplumber>=0.11
 reportlab>=4.0
 pandas>=2.0
+openpyxl>=3.1
+xlrd>=2.0
+fastapi>=0.110
+uvicorn>=0.29
+python-multipart>=0.0.9
 pytest>=8.0
+httpx>=0.27
 # Optional, for reading scans with Azure:  azure-ai-documentintelligence
 # Optional, for the LLM agent:             langgraph langchain-openai
