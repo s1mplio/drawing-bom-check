@@ -67,7 +67,7 @@ On the web page, picking a BOM shows each field, the column matched to it and ho
 
 ### Put it online with Vercel
 
-Import this repo in Vercel and deploy with the default settings. Vercel finds FastAPI in `requirements.txt`, runs the app from `app.py` as one Python function, and serves `public/` from its CDN. `vercel.json` sets a 60 second limit and keeps dev files out of the function.
+Import this repo in Vercel with **Root Directory** left as the repo root (not `web`) and **Framework Preset** set to **FastAPI**. Vercel may suggest `web` and Vite because it finds the React source there; that builds only the page, looks for a `dist` folder and fails. Vercel finds FastAPI in `requirements.txt`, runs the app from `app.py` as one Python function, and serves `public/` from its CDN. `vercel.json` sets a 60 second limit and keeps dev files out of the function.
 
 Limits on the free plan: one check can upload up to **4.5 MB** in total (the page stops at 4 MB with a clear message), and a check must finish within 60 seconds. The 10 sample drawings are 40 KB together, so this only matters for large real drawings. The `Dockerfile` runs the same app anywhere without those limits.
 
