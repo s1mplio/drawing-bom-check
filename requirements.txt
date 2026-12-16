@@ -1,0 +1,6 @@
+pdfplumber>=0.11
+reportlab>=4.0
+pandas>=2.0
+pytest>=8.0
+# Optional, for reading scans with Azure:  azure-ai-documentintelligence
+# Optional, for the LLM agent:             langgraph langchain-openai

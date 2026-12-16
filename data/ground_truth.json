@@ -1,0 +1,32 @@
+[
+  {
+    "drawing": "DRW-1003",
+    "kind": "stale_revision",
+    "part": null,
+    "why": "Drawing is still rev B, BOM points to rev C"
+  },
+  {
+    "drawing": "DRW-1005",
+    "kind": "missing_in_bom",
+    "part": "WSH-M8",
+    "why": "Washer is on the drawing but was dropped from the BOM"
+  },
+  {
+    "drawing": "DRW-1006",
+    "kind": "missing_on_drawing",
+    "part": "NUT-M8",
+    "why": "BOM lists nuts that the drawing never shows"
+  },
+  {
+    "drawing": "DRW-1007",
+    "kind": "qty_mismatch",
+    "part": "BLT-M8-25",
+    "why": "Drawing shows 4 bolts, BOM orders 6"
+  },
+  {
+    "drawing": "DRW-1009",
+    "kind": "description_conflict",
+    "part": "KEY-0806",
+    "why": "Same part number described differently on this drawing"
+  }
+]

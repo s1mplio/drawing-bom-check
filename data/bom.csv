@@ -1,0 +1,31 @@
+drawing_no,drawing_rev,part_no,description,qty
+DRW-1001,A,BRK-0042,"Mounting bracket, steel",2
+DRW-1001,A,BLT-M8-25,Hex bolt M8 x 25,4
+DRW-1001,A,WSH-M8,Flat washer M8,4
+DRW-1001,A,NUT-M8,Hex nut M8,4
+DRW-1002,B,HSG-2201,"Pump housing, cast iron",1
+DRW-1002,B,GSK-1120,Flange gasket,1
+DRW-1002,B,BLT-M8-25,Hex bolt M8 x 25,8
+DRW-1003,C,IMP-3105,"Impeller, 5 vane",1
+DRW-1003,C,KEY-0806,Parallel key 8 x 6,1
+DRW-1003,C,SHF-0710,"Drive shaft, 25 mm",1
+DRW-1004,A,BRG-6205,Ball bearing 6205,2
+DRW-1004,A,SEL-0090,"Lip seal, 25 x 47",1
+DRW-1004,A,PIN-0412,Dowel pin 4 x 12,2
+DRW-1005,C,SEL-0090,"Lip seal, 25 x 47",2
+DRW-1005,C,GSK-1120,Flange gasket,1
+DRW-1006,A,CPL-0400,Flexible coupling,1
+DRW-1006,A,BLT-M8-25,Hex bolt M8 x 25,4
+DRW-1006,A,NUT-M8,Hex nut M8,4
+DRW-1007,D,BSE-5000,"Base frame, welded",1
+DRW-1007,D,BLT-M8-25,Hex bolt M8 x 25,6
+DRW-1007,D,NUT-M8,Hex nut M8,4
+DRW-1008,B,MTR-0750,"Motor, 0.75 kW",1
+DRW-1008,B,CPL-0400,Flexible coupling,1
+DRW-1008,B,KEY-0806,Parallel key 8 x 6,1
+DRW-1009,A,SHF-0710,"Drive shaft, 25 mm",1
+DRW-1009,A,BRG-6205,Ball bearing 6205,1
+DRW-1009,A,KEY-0806,Parallel key 8 x 6,1
+DRW-1010,C,BSE-5000,"Base frame, welded",1
+DRW-1010,C,HSG-2201,"Pump housing, cast iron",1
+DRW-1010,C,MTR-0750,"Motor, 0.75 kW",1

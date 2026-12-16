@@ -1,0 +1,40 @@
+"""Cut the exact row out of the drawing, so the reviewer sees the evidence."""
+import base64
+import io
+
+import pdfplumber
+
+from .normalize import part_key
+
+
+def _png_b64(page, bbox, resolution=110):
+    x0, top, x1, bottom = bbox
+    pad = 3
+    crop = page.crop((max(x0 - pad, 0), max(top - pad, 0),
+                      min(x1 + pad, page.width), min(bottom + pad, page.height)))
+    img = crop.to_image(resolution=resolution).original
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return base64.b64encode(buf.getvalue()).decode()
+
+
+def crop_for_flag(pdf_path, flag):
+    """Return a base64 PNG of the row that backs the flag, or None."""
+    with pdfplumber.open(pdf_path) as pdf:
+        page = pdf.pages[0]
+        tables = page.find_tables()
+        for table in tables:
+            rows = table.extract()
+            header = [(c or "").strip().upper() for c in rows[0]]
+            is_parts = header[:2] == ["ITEM", "PART NO"]
+            if flag.kind == "stale_revision" and not is_parts:
+                for row, cells in zip(table.rows, rows):
+                    if (cells[0] or "").strip().upper() == "REV":
+                        return _png_b64(page, row.bbox)
+            if is_parts and flag.part_key:
+                for row, cells in zip(table.rows[1:], rows[1:]):
+                    if part_key(cells[1]) == flag.part_key:
+                        return _png_b64(page, row.bbox)
+            if is_parts and flag.kind == "missing_on_drawing":
+                return _png_b64(page, table.bbox)
+    return None
