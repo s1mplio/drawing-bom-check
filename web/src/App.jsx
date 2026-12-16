@@ -251,9 +251,9 @@ export default function App() {
       <section className="panel">
         <div className="drops">
           <DropZone label="1. Drawings" hint="Drop PDF files here, or click to choose"
-            accept=".pdf,application/pdf" multiple files={drawings} onFiles={setDrawings} />
+            accept=".pdf,application/pdf" multiple files={drawings} onFiles={(f) => { setDrawings(f); setResult(null); }} />
           <DropZone label="2. BOM" hint="One CSV or Excel file"
-            accept=".csv,.xlsx,.xls" files={bom} onFiles={setBom} />
+            accept=".csv,.xlsx,.xls" files={bom} onFiles={(f) => { setBom(f); setResult(null); }} />
         </div>
         {reading && <p className="fine">Reading the BOM columns...</p>}
         {bomInfo && (

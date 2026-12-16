@@ -1,5 +1,7 @@
 # Drawing and BOM consistency check
 
+**Live demo: https://drawing-bom-check-k163.vercel.app** (press *Try with sample files*)
+
 A small demo that catches mismatches between engineering drawings and their bill of materials (BOM) before anyone builds from the wrong one.
 
 A drawing has a **title block** (drawing number, revision, material) and a **parts table** (item, part number, description, quantity). The BOM is the parts list kept in the business system. When the two drift apart, the shop can order the wrong quantity or build from an old revision. Today an engineer catches that by eye.
