@@ -9,7 +9,7 @@ A drawing has a **title block** (drawing number, revision, material) and a **par
 ## What it does
 
 1. **Reads each drawing PDF**: the title block and the parts table, with `pdfplumber`. For scanned drawings, `extract.read_with_azure` gives the same output using Azure AI Document Intelligence (layout model).
-2. **Reads the BOM** export (CSV).
+2. **Reads the BOM** export (CSV or Excel), whatever its column names are (see below).
 3. **Normalizes values**, so `brk 0042`, `BRK0042` and `BRK-0042` count as the same part, and quantities become numbers.
 4. **Builds a parts graph**: Drawing, Revision and Part nodes, with `USES {qty, source}` links. It runs in memory, and `out/graph.cypher` loads the same graph into Neo4j.
 5. **Runs exact rules** (plain code, not an AI model, so results are repeatable):
@@ -53,6 +53,18 @@ uvicorn app:app --reload      # page and API on http://localhost:8000
 
 To change the page, edit `web/src`, then `cd web && npm install && npm run build`. The build goes to `public/`, which is committed so the deploy needs no Node step. `npm run dev` gives a live-reloading page on :5173 that calls the API on :8000.
 
+### BOM column mapping
+
+Business systems name BOM columns differently: `Dwg No.`, `Assembly`, `Item Code`, `Component`, `Qty Per`, `Quantity`. `drawcheck/columns.py` works out which column is which:
+
+1. **By name**, against a list of common synonyms. Lookalikes such as `Pos`, `Item`, `UOM` and `Level` are ignored.
+2. **By contents**: a quantity column must hold numbers, and if no column is named like a quantity, the one numeric column left over is used.
+3. **By AI, only if set up**: when `LLM_API_KEY` is set (any OpenAI-compatible endpoint, with `LLM_BASE_URL` and `LLM_MODEL`), fields still unmatched are sent to the model with the header names and 5 sample rows. Its answer is checked the same way, so a text column is never accepted as a quantity.
+
+It also skips title or date rows above the headers in an Excel export, and reads semicolon-separated CSVs. Drawing number, part number and quantity are required; revision and description are optional (without a revision column, the old-revision check is skipped).
+
+On the web page, picking a BOM shows each field, the column matched to it and how it was matched, with a preview of the first rows. You can change any of them before running the check. `tests/test_columns.py` checks ERP-style, SAP-style and plain naming, an Excel file with title rows, a semicolon CSV with no revision column, and a correction made by hand: all give the same five flags.
+
 ### Put it online with Vercel
 
 Import this repo in Vercel and deploy with the default settings. Vercel finds FastAPI in `requirements.txt`, runs the app from `app.py` as one Python function, and serves `public/` from its CDN. `vercel.json` sets a 60 second limit and keeps dev files out of the function.
@@ -63,11 +75,12 @@ API:
 
 | Endpoint | What it does |
 |---|---|
-| `POST /api/check` | form fields `drawings` (one or more PDFs) and `bom` (CSV, XLSX or XLS); returns flags with evidence crops |
+| `POST /api/bom/columns` | form field `bom`; returns its columns, a preview and the suggested mapping |
+| `POST /api/check` | form fields `drawings` (one or more PDFs), `bom` (CSV, XLSX or XLS) and optional `mapping` (JSON, field to column); returns flags with evidence crops |
 | `POST /api/check/sample` | runs the bundled sample set and scores it against the planted mistakes |
 | `GET /api/sample.zip` | the sample drawings and BOM |
 
-BOM columns: `drawing_no, drawing_rev, part_no, description, qty`. Uploaded files are checked in a temporary folder and deleted straight after; nothing is stored. A PDF that can't be read is reported and the rest are still checked.
+Uploaded files are checked in a temporary folder and deleted straight after; nothing is stored. A PDF that can't be read is reported and the rest are still checked.
 
 ## The sample data
 
@@ -87,7 +100,8 @@ The perfect score is on clean, generated PDFs. On real drawings, the hard part i
 ```
 data/generate_samples.py   sample drawings, BOM and ground truth
 drawcheck/extract.py       read title block and parts table (pdfplumber or Azure)
-drawcheck/bom.py           read the BOM CSV
+drawcheck/bom.py           read the BOM (CSV or Excel), find the header row
+drawcheck/columns.py       map the BOM's own column names to the fields the check needs
 drawcheck/normalize.py     make part numbers, revisions and quantities comparable
 drawcheck/graph.py         parts graph, read-only lookups, Neo4j export
 drawcheck/checks.py        the mismatch rules

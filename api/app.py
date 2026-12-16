@@ -2,23 +2,27 @@
 
     uvicorn api.app:app --reload
 
-POST /api/check        upload drawing PDFs and one BOM file (CSV or Excel)
+POST /api/bom/columns  read a BOM's headers and suggest which column is which
+POST /api/check        upload drawing PDFs and one BOM file (CSV or Excel), plus the mapping
 POST /api/check/sample run the checks on the bundled sample set
 GET  /api/sample.zip   download the sample drawings and BOM to try uploading
 The built React page lives in public/. On Vercel the CDN serves it; locally
 this app serves it too, so one `uvicorn app:app` runs everything.
 """
 import io
+import json
 import os
 import re
 import tempfile
 import zipfile
 from pathlib import Path
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
+from drawcheck.bom import load_table
+from drawcheck.columns import FIELDS, missing_required, suggest
 from drawcheck.service import check_files
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -58,12 +62,47 @@ def health():
     return {"ok": True}
 
 
-@app.post("/api/check")
-async def check(drawings: list[UploadFile] = File(...), bom: UploadFile = File(...)):
-    if len(drawings) > MAX_FILES:
-        raise HTTPException(400, f"Upload at most {MAX_FILES} drawings at a time")
+def _check_bom_type(bom: UploadFile):
     if Path(bom.filename or "").suffix.lower() not in BOM_TYPES:
         raise HTTPException(400, "The BOM must be a .csv, .xlsx or .xls file")
+
+
+@app.post("/api/bom/columns")
+async def bom_columns(bom: UploadFile = File(...)):
+    """Headers, a short preview, and the suggested mapping, for the person to confirm."""
+    _check_bom_type(bom)
+    with tempfile.TemporaryDirectory() as tmp:
+        path = await _save(bom, Path(tmp), "bom" + Path(bom.filename).suffix.lower())
+        try:
+            df = load_table(path)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc))
+        except Exception:
+            raise HTTPException(422, "Couldn't read that file as a table")
+    found = suggest(df)
+    return {
+        "columns": [str(c) for c in df.columns],
+        "preview": df.head(4).fillna("").astype(str).values.tolist(),
+        "rows": len(df),
+        "fields": [{"key": k, **v} for k, v in FIELDS.items()],
+        "mapping": found["mapping"],
+        "method": found["method"],
+        "missing": missing_required(found["mapping"]),
+    }
+
+
+@app.post("/api/check")
+async def check(drawings: list[UploadFile] = File(...), bom: UploadFile = File(...),
+                mapping: str | None = Form(None)):
+    if len(drawings) > MAX_FILES:
+        raise HTTPException(400, f"Upload at most {MAX_FILES} drawings at a time")
+    _check_bom_type(bom)
+    chosen = None
+    if mapping:
+        try:
+            chosen = {k: v for k, v in json.loads(mapping).items() if k in FIELDS}
+        except (ValueError, AttributeError):
+            raise HTTPException(400, "mapping must be a JSON object")
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         (tmp / "drawings").mkdir()
@@ -74,7 +113,7 @@ async def check(drawings: list[UploadFile] = File(...), bom: UploadFile = File(.
             pdfs.append(await _save(up, tmp / "drawings", f"drawing_{i}.pdf"))
         bom_path = await _save(bom, tmp, "bom" + Path(bom.filename).suffix.lower())
         try:
-            return check_files(pdfs, bom_path)
+            return check_files(pdfs, bom_path, mapping=chosen)
         except ValueError as exc:
             raise HTTPException(422, str(exc))
 

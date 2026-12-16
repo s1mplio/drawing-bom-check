@@ -1,36 +1,70 @@
-"""Load the BOM export (CSV or Excel from the business system)."""
+"""Load the BOM export (CSV or Excel), whatever its column names are."""
 from collections import defaultdict
 from pathlib import Path
 
 import pandas as pd
 
+from .columns import FIELDS, find_header_row, missing_required, suggest
 from .models import PartLine
 from .normalize import clean_rev, to_qty
 
-COLUMNS = ["drawing_no", "drawing_rev", "part_no", "description", "qty"]
 
-
-def _load_table(path):
+def load_table(path) -> pd.DataFrame:
+    """Read the sheet, find the header row, drop empty rows and columns."""
     suffix = Path(path).suffix.lower()
     if suffix in (".xlsx", ".xls"):
-        return pd.read_excel(path, dtype=str)
-    return pd.read_csv(path, dtype=str)
+        raw = pd.read_excel(path, header=None, dtype=str)
+    else:
+        raw = pd.read_csv(path, header=None, dtype=str, sep=None, engine="python")
+    raw = raw.dropna(how="all").dropna(axis=1, how="all").reset_index(drop=True)
+    if raw.empty:
+        raise ValueError("The BOM file is empty")
+    row = find_header_row(raw)
+    headers, seen = [], {}
+    for i, h in enumerate(raw.iloc[row].tolist()):
+        name = str(h).strip() if isinstance(h, str) and h.strip() else f"Column {i + 1}"
+        seen[name] = seen.get(name, 0) + 1
+        headers.append(name if seen[name] == 1 else f"{name} ({seen[name]})")
+    df = raw.iloc[row + 1:].reset_index(drop=True)
+    df.columns = headers
+    return df
 
 
-def read_bom(path):
-    """Returns {drawing_no: {"revision": str, "parts": [PartLine]}}."""
-    df = _load_table(path)
-    df.columns = [str(c).strip().lower().replace(" ", "_") for c in df.columns]
-    missing = [c for c in COLUMNS if c not in df.columns]
+def read_bom(path, mapping=None):
+    """Returns {drawing_no: {"revision": str, "parts": [PartLine]}}.
+
+    mapping is {field: column name}; when left out it is worked out from the file."""
+    df = load_table(path)
+    if mapping is None:
+        mapping = suggest(df)["mapping"]
+    unknown = [c for c in mapping.values() if c and c not in df.columns]
+    if unknown:
+        raise ValueError(f"The BOM has no column named {', '.join(map(repr, unknown))}")
+    missing = missing_required(mapping)
     if missing:
-        raise ValueError(f"BOM is missing column(s): {', '.join(missing)}. "
-                         f"Expected: {', '.join(COLUMNS)}")
-    df = df.dropna(subset=["drawing_no", "part_no"]).fillna("")
+        names = ", ".join(FIELDS[f]["label"].lower() for f in missing)
+        raise ValueError(f"Couldn't find the BOM column for: {names}. "
+                         f"Columns in the file: {', '.join(map(str, df.columns))}")
+
+    def col(field):
+        c = mapping.get(field)
+        return df[c].fillna("").astype(str) if c else pd.Series([""] * len(df))
+
+    dwg, rev, part, desc, qty = (col(f) for f in ("drawing_no", "drawing_rev", "part_no",
+                                                  "description", "qty"))
     out = defaultdict(lambda: {"revision": "", "parts": []})
-    for row in df.itertuples(index=False):
-        entry = out[str(row.drawing_no).strip()]
-        entry["revision"] = clean_rev(row.drawing_rev)
-        entry["parts"].append(PartLine(part_no=str(row.part_no).strip(),
-                                       description=str(row.description).strip(),
-                                       qty=to_qty(row.qty), source="bom"))
+    for i in range(len(df)):
+        d, p = dwg[i].strip(), part[i].strip()
+        if not d or not p:
+            continue
+        try:
+            q = to_qty(qty[i])
+        except ValueError:
+            raise ValueError(f"Row {i + 1}: quantity {qty[i]!r} for {p} is not a number")
+        entry = out[d]
+        if rev[i].strip():
+            entry["revision"] = clean_rev(rev[i])
+        entry["parts"].append(PartLine(part_no=p, description=desc[i].strip(), qty=q, source="bom"))
+    if not out:
+        raise ValueError("No BOM rows had both a drawing number and a part number")
     return dict(out)

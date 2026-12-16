@@ -10,7 +10,7 @@ from .graph import PartsGraph
 from .review import KIND_LABEL
 
 
-def check_files(pdf_paths, bom_path, ground_truth=None):
+def check_files(pdf_paths, bom_path, ground_truth=None, mapping=None):
     """Read drawings and BOM, run the rules, attach an evidence crop to each flag."""
     errors = []
     drawings = []
@@ -24,7 +24,7 @@ def check_files(pdf_paths, bom_path, ground_truth=None):
         drawings.append(d)
         by_file[d.drawing_no] = path
 
-    bom = read_bom(bom_path)
+    bom = read_bom(bom_path, mapping)
 
     graph = PartsGraph()
     for d in drawings:

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 // The hosted demo runs on Vercel, which accepts up to 4.5 MB per request.
 const MAX_UPLOAD = 4 * 1024 * 1024;
@@ -49,6 +49,53 @@ function DropZone({ label, hint, accept, multiple, files, onFiles }) {
       ) : (
         <span className="hint">{hint}</span>
       )}
+    </div>
+  );
+}
+
+const METHOD_LABEL = { name: "matched by name", content: "matched by contents", ai: "suggested by AI", you: "set by you" };
+
+function ColumnMapper({ info, mapping, methods, onChange }) {
+  const used = Object.values(mapping).filter(Boolean);
+  return (
+    <div className="mapper">
+      <h3>Check the BOM columns</h3>
+      <p className="fine">
+        I matched {info.rows} rows' columns to the fields the check needs. Change any that look wrong.
+      </p>
+      <div className="maprows">
+        {info.fields.map((f) => {
+          const col = mapping[f.key] || "";
+          const missing = f.required && !col;
+          return (
+            <label key={f.key} className={`maprow ${missing ? "missing" : ""}`}>
+              <span className="field">
+                {f.label}
+                {!f.required && <em> optional</em>}
+              </span>
+              <select value={col} onChange={(e) => onChange(f.key, e.target.value || null)}>
+                <option value="">{f.required ? "Choose a column" : "Not in this file"}</option>
+                {info.columns.map((c) => (
+                  <option key={c} value={c} disabled={used.includes(c) && c !== col}>{c}</option>
+                ))}
+              </select>
+              <span className="how">
+                {missing ? "needed" : col ? METHOD_LABEL[methods[f.key]] || "" : f.key === "drawing_rev" ? "revision check skipped" : ""}
+              </span>
+            </label>
+          );
+        })}
+      </div>
+      <div className="tablewrap preview">
+        <table>
+          <thead><tr>{info.columns.map((c) => <th key={c}>{c}</th>)}</tr></thead>
+          <tbody>
+            {info.preview.map((r, i) => (
+              <tr key={i}>{r.map((v, j) => <td key={j}>{v}</td>)}</tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
@@ -109,6 +156,35 @@ export default function App() {
   const [isSample, setIsSample] = useState(false);
   const [filter, setFilter] = useState("all");
   const [decisions, setDecisions] = useState({});
+  const [bomInfo, setBomInfo] = useState(null);
+  const [mapping, setMapping] = useState({});
+  const [methods, setMethods] = useState({});
+  const [reading, setReading] = useState(false);
+
+  // When a BOM is picked, read its headers and suggest which column is which.
+  useEffect(() => {
+    setBomInfo(null); setMapping({}); setMethods({});
+    if (!bom.length) return;
+    let cancelled = false;
+    (async () => {
+      setReading(true); setError("");
+      try {
+        const form = new FormData();
+        form.append("bom", bom[0]);
+        const res = await fetch("/api/bom/columns", { method: "POST", body: form });
+        if (!res.ok) throw new Error(await readError(res));
+        const info = await res.json();
+        if (!cancelled) { setBomInfo(info); setMapping(info.mapping); setMethods(info.method); }
+      } catch (e) {
+        if (!cancelled) setError(e.message || "Couldn't read the BOM");
+      } finally {
+        if (!cancelled) setReading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [bom]);
+
+  const mappingReady = bomInfo && bomInfo.fields.every((f) => !f.required || mapping[f.key]);
 
   const run = async (sample) => {
     setBusy(true); setError(""); setResult(null); setDecisions({}); setFilter("all");
@@ -126,6 +202,7 @@ export default function App() {
         const form = new FormData();
         drawings.forEach((f) => form.append("drawings", f));
         form.append("bom", bom[0]);
+        form.append("mapping", JSON.stringify(mapping));
         res = await fetch("/api/check", { method: "POST", body: form });
       }
       if (!res.ok) throw new Error(await readError(res));
@@ -178,15 +255,23 @@ export default function App() {
           <DropZone label="2. BOM" hint="One CSV or Excel file"
             accept=".csv,.xlsx,.xls" files={bom} onFiles={setBom} />
         </div>
+        {reading && <p className="fine">Reading the BOM columns...</p>}
+        {bomInfo && (
+          <ColumnMapper info={bomInfo} mapping={mapping} methods={methods}
+            onChange={(key, col) => {
+              setMapping((m) => ({ ...m, [key]: col }));
+              setMethods((m) => ({ ...m, [key]: "you" }));
+            }} />
+        )}
         <div className="actions">
-          <button className="primary" disabled={busy || !drawings.length || !bom.length} onClick={() => run(false)}>
+          <button className="primary" disabled={busy || !drawings.length || !mappingReady} onClick={() => run(false)}>
             {busy ? "Checking..." : "Run check"}
           </button>
           <button disabled={busy} onClick={() => run(true)}>Try with sample files</button>
           <a href="/api/sample.zip">Download sample files</a>
         </div>
         <p className="fine">
-          BOM columns: drawing_no, drawing_rev, part_no, description, qty. Drawings need a text
+          The BOM can use any column names: you'll see which column was matched to which field and can change it. Drawings need a text
           layer (scans need the Azure reader described in the README). Files are checked and then
           deleted; nothing is stored. Up to 4 MB per check.
         </p>

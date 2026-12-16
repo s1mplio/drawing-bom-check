@@ -29,7 +29,7 @@ def test_bad_bom_columns_give_a_clear_error():
         ("drawings", ("a.pdf", b"x", "application/pdf")),
         ("bom", ("bom.csv", b"a,b\n1,2\n", "text/csv"))])
     assert res.status_code == 422
-    assert "missing column" in res.json()["detail"]
+    assert "Couldn't find the BOM column" in res.json()["detail"]
 
 
 def test_unreadable_pdf_is_reported_not_fatal():
