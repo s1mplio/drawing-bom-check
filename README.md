@@ -60,6 +60,8 @@ uvicorn api.app:app --reload          # API on :8000
 cd web && npm install && npm run dev   # React page on :5173, calls the API
 ```
 
+To put it online for free, create a Render web service from this repo: Render reads `render.yaml` and builds the Dockerfile. The free plan sleeps after 15 minutes without visits, so the first visit after that takes about a minute.
+
 API:
 
 | Endpoint | What it does |
@@ -101,6 +103,7 @@ drawcheck/service.py       one call that runs everything and returns JSON
 api/app.py                 FastAPI: upload endpoint, sample run, serves the React build
 web/src/App.jsx            React page: upload, flag cards, review, export
 Dockerfile                 builds the page and serves page + API in one container
+render.yaml                free Render deploy of the Dockerfile
 run_demo.py                runs everything from the command line
 ```
 
