@@ -5,6 +5,7 @@ import io
 import pdfplumber
 
 from .normalize import part_key
+import re
 
 
 def _png_b64(page, bbox, resolution=110):
@@ -37,4 +38,28 @@ def crop_for_flag(pdf_path, flag):
                         return _png_b64(page, row.bbox)
             if is_parts and flag.kind == "missing_on_drawing":
                 return _png_b64(page, table.bbox)
+        return _crop_from_words(page, flag)
+
+
+def _line_bbox(words):
+    return (min(w["x0"] for w in words), min(w["top"] for w in words),
+            max(w["x1"] for w in words), max(w["bottom"] for w in words))
+
+
+def _crop_from_words(page, flag):
+    """For drawings without ruled tables: crop the text line that holds the evidence."""
+    from .extract import header_columns, page_lines
+    lines = page_lines(page)
+    if flag.part_key:
+        for line in lines:
+            if any(part_key(w["text"]) == flag.part_key for w in line):
+                return _png_b64(page, _line_bbox(line))
+    if flag.kind == "stale_revision":
+        for line in lines:
+            if re.search(r"\bREV", " ".join(w["text"] for w in line), re.I):
+                return _png_b64(page, _line_bbox(line))
+    if flag.kind == "missing_on_drawing":
+        for line in lines:
+            if header_columns(line):
+                return _png_b64(page, _line_bbox(line))
     return None

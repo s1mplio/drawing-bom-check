@@ -14,7 +14,7 @@ import urllib.request
 import pandas as pd
 
 FIELDS = {
-    "drawing_no": {"label": "Drawing number", "required": True},
+    "drawing_no": {"label": "Drawing number", "required": False},
     "drawing_rev": {"label": "Drawing revision", "required": False},
     "part_no": {"label": "Part number", "required": True},
     "description": {"label": "Description", "required": False},

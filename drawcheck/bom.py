@@ -8,6 +8,10 @@ from .columns import FIELDS, find_header_row, missing_required, suggest
 from .models import PartLine
 from .normalize import clean_rev, to_qty
 
+# Key used when the BOM has no drawing number column: every row belongs to
+# the one drawing checked with it.
+ANY_DRAWING = "*"
+
 
 def load_table(path) -> pd.DataFrame:
     """Read the sheet, find the header row, drop empty rows and columns."""
@@ -33,7 +37,8 @@ def load_table(path) -> pd.DataFrame:
 def read_bom(path, mapping=None):
     """Returns {drawing_no: {"revision": str, "parts": [PartLine]}}.
 
-    mapping is {field: column name}; when left out it is worked out from the file."""
+    mapping is {field: column name}; when left out it is worked out from the file.
+    Without a drawing number column all rows go under ANY_DRAWING."""
     df = load_table(path)
     if mapping is None:
         mapping = suggest(df)["mapping"]
@@ -52,9 +57,11 @@ def read_bom(path, mapping=None):
 
     dwg, rev, part, desc, qty = (col(f) for f in ("drawing_no", "drawing_rev", "part_no",
                                                   "description", "qty"))
+    per_drawing = bool(mapping.get("drawing_no"))
     out = defaultdict(lambda: {"revision": "", "parts": []})
     for i in range(len(df)):
-        d, p = dwg[i].strip(), part[i].strip()
+        d = dwg[i].strip() if per_drawing else ANY_DRAWING
+        p = part[i].strip()
         if not d or not p:
             continue
         try:
@@ -66,5 +73,6 @@ def read_bom(path, mapping=None):
             entry["revision"] = clean_rev(rev[i])
         entry["parts"].append(PartLine(part_no=p, description=desc[i].strip(), qty=q, source="bom"))
     if not out:
-        raise ValueError("No BOM rows had both a drawing number and a part number")
+        raise ValueError("No BOM rows had both a drawing number and a part number" if per_drawing
+                         else "No BOM rows had a part number")
     return dict(out)

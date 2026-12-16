@@ -10,7 +10,7 @@ A drawing has a **title block** (drawing number, revision, material) and a **par
 
 ## What it does
 
-1. **Reads each drawing PDF**: the title block and the parts table, with `pdfplumber`. For scanned drawings, `extract.read_with_azure` gives the same output using Azure AI Document Intelligence (layout model).
+1. **Reads each drawing PDF**: the title block and the parts table, with `pdfplumber`. It reads ruled tables first; when a drawing has none, it finds the parts list from the text itself (a header line such as Item, Part number, Description, Qty, then the rows under it) and the drawing number from labels like `ASM-100 / REV A` or `DRAWING NO`. For scanned drawings, `extract.read_with_azure` gives the same output using Azure AI Document Intelligence (layout model).
 2. **Reads the BOM** export (CSV or Excel), whatever its column names are (see below).
 3. **Normalizes values**, so `brk 0042`, `BRK0042` and `BRK-0042` count as the same part, and quantities become numbers.
 4. **Builds a parts graph**: Drawing, Revision and Part nodes, with `USES {qty, source}` links. It runs in memory, and `out/graph.cypher` loads the same graph into Neo4j.
@@ -63,7 +63,7 @@ Business systems name BOM columns differently: `Dwg No.`, `Assembly`, `Item Code
 2. **By contents**: a quantity column must hold numbers, and if no column is named like a quantity, the one numeric column left over is used.
 3. **By AI, only if set up**: when `LLM_API_KEY` is set (any OpenAI-compatible endpoint, with `LLM_BASE_URL` and `LLM_MODEL`), fields still unmatched are sent to the model with the header names and 5 sample rows. Its answer is checked the same way, so a text column is never accepted as a quantity.
 
-It also skips title or date rows above the headers in an Excel export, and reads semicolon-separated CSVs. Drawing number, part number and quantity are required; revision and description are optional (without a revision column, the old-revision check is skipped).
+It also skips title or date rows above the headers in an Excel export, and reads semicolon-separated CSVs. Part number and quantity are required. Drawing number, revision and description are optional: without a drawing number column, the BOM is checked against one drawing at a time, and without a revision column, the old-revision check is skipped.
 
 On the web page, picking a BOM shows each field, the column matched to it and how it was matched, with a preview of the first rows. You can change any of them before running the check. `tests/test_columns.py` checks ERP-style, SAP-style and plain naming, an Excel file with title rows, a semicolon CSV with no revision column, and a correction made by hand: all give the same five flags.
 

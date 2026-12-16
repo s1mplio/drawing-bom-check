@@ -1,7 +1,7 @@
 """Run the checks on a set of files and return plain JSON for the web app."""
 from pathlib import Path
 
-from .bom import read_bom
+from .bom import ANY_DRAWING, read_bom
 from .checks import run_checks
 from .crops import crop_for_flag
 from .evaluate import score
@@ -25,6 +25,12 @@ def check_files(pdf_paths, bom_path, ground_truth=None, mapping=None):
         by_file[d.drawing_no] = path
 
     bom = read_bom(bom_path, mapping)
+    if ANY_DRAWING in bom:
+        if len(drawings) > 1:
+            raise ValueError("This BOM has no drawing number column, so it can only be checked "
+                             "against one drawing at a time. Upload one drawing, or pick the "
+                             "drawing number column.")
+        bom = {d.drawing_no: bom[ANY_DRAWING] for d in drawings}
 
     graph = PartsGraph()
     for d in drawings:
