@@ -235,10 +235,9 @@ def find_title(text, part_keys, file_name):
 
 def _from_words(pages, file_name: str) -> Drawing:
     text, parts = "", []
-    for page in pages:
+    for page in pages:              # a parts list can run on over several sheets
         text += (page.extract_text() or "") + "\n"
-        if not parts:
-            parts, _ = find_parts(page_lines(page))
+        parts += find_parts(page_lines(page))[0]
     if not text.strip():
         raise ValueError("this PDF has no text layer (it looks like a scan), "
                          "so it needs the OCR reader")
@@ -271,10 +270,38 @@ def read_drawing(path: Path) -> Drawing:
         return _read_pages(pdf.pages, Path(path).name)
 
 
-def _own_number(text):
-    """The drawing number a sheet states for itself, or None."""
-    m = DWG_LABEL.search(text) or CODE_THEN_REV.search(text)
-    return m.group(1).strip() if m else None
+def _sheet_numbers(text, part_keys):
+    """Codes on a sheet that could be its drawing number, best first: labelled
+    ones ("DRAWING NO: X", "X REV A"), then codes standing alone on a line.
+    Part numbers from the sheet's own parts list are left out."""
+    found = [m.group(1) for m in DWG_LABEL.finditer(text)]
+    found += [m.group(1) for m in CODE_THEN_REV.finditer(text)]
+    for line in text.splitlines():
+        m = re.fullmatch(r"\s*(" + CODE + r")\s*", line)
+        if m:
+            found.append(m.group(1))
+    out = []
+    for code in (c.strip() for c in found):
+        if code and part_key(code) not in part_keys and code not in out:
+            out.append(code)
+    return out
+
+
+def _own_numbers(pages):
+    """The drawing number each sheet states for itself, or None. A code printed
+    on every sheet (a reference to the top assembly, a footer) only counts for a
+    sheet that has no other number."""
+    cands = []
+    for page in pages:
+        text = page.extract_text() or ""
+        parts, _ = find_parts(page_lines(page))
+        cands.append(_sheet_numbers(text, {p.key for p in parts}))
+    common = set.intersection(*(set(c) for c in cands)) if len(cands) > 1 else set()
+    own = []
+    for c in cands:
+        mine = [x for x in c if x not in common]
+        own.append(mine[0] if mine else (c[0] if c else None))
+    return own
 
 
 def read_sheets(path: Path) -> list:
@@ -284,8 +311,10 @@ def read_sheets(path: Path) -> list:
     continues that drawing. A PDF with one drawing gives a list of one."""
     name = Path(path).name
     with pdfplumber.open(path) as pdf:
-        numbers = [_own_number(p.extract_text() or "") for p in pdf.pages]
-        if len(pdf.pages) < 2 or len({n for n in numbers if n}) < 2:
+        if len(pdf.pages) < 2:
+            return [_read_pages(pdf.pages, name)]
+        numbers = _own_numbers(pdf.pages)
+        if len({n for n in numbers if n}) < 2:
             return [_read_pages(pdf.pages, name)]
         groups = []
         for i, (page, number) in enumerate(zip(pdf.pages, numbers)):
@@ -296,6 +325,10 @@ def read_sheets(path: Path) -> list:
         drawings = []
         for number, pages, first in groups:
             d = _read_pages(pages, name)
+            if number and d.drawing_no != number:
+                # the sheet's text also names another drawing (the top assembly)
+                d.drawing_no = number
+                d.title = d.title.replace(number, "").strip(" /|-:")
             d.page = first
             drawings.append(d)
         return drawings

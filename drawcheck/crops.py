@@ -61,7 +61,7 @@ def _crop_from_words(page, flag):
         for line in lines:
             if re.search(r"\bREV", " ".join(w["text"] for w in line), re.I):
                 return _png_b64(page, _line_bbox(line))
-    if flag.kind == "missing_on_drawing":
+    if flag.kind in ("missing_on_drawing", "total_mismatch"):
         for line in lines:
             if header_columns(line):
                 return _png_b64(page, _line_bbox(line))

@@ -64,17 +64,20 @@ def check_descriptions(graph):
 
 def assembly_counts(tree):
     """How many of each assembly one top assembly needs, from a multi-level
-    parts list {parent_no: [PartLine]}. Returns ({part_key: count}, top_no),
-    or ({}, None) when there isn't exactly one top assembly."""
+    parts list {parent_no: [PartLine]}, through every level, adding up an
+    assembly used under several parents. Returns ({part_key: count},
+    {part_key: how it adds up}, top_no), or ({}, {}, None) when there isn't
+    exactly one top assembly."""
     children = {l.key for lines in tree.values() for l in lines}
     tops = [p for p in tree if part_key(p) not in children]
     if len(tops) != 1:
-        return {}, None
+        return {}, {}, None
+    names = {part_key(p): p for p in tree}
     uses = {}                                   # child key -> [(parent key, qty)]
     for parent, lines in tree.items():
         for l in lines:
             uses.setdefault(l.key, []).append((part_key(parent), l.qty))
-    counts, busy = {part_key(tops[0]): 1}, set()
+    counts, how, busy = {part_key(tops[0]): 1}, {}, set()
 
     def count(key):
         if key in counts:
@@ -82,45 +85,67 @@ def assembly_counts(tree):
         if key in busy:                         # a loop in the BOM: give up on this branch
             return None
         busy.add(key)
-        total = 0
+        total, terms = 0, []
         for parent, qty in uses.get(key, []):
             c = count(parent)
             if c is None:
                 return None
             total += c * qty
-        counts[key] = total
+            terms.append(f"{qty} per {names[parent]}" + (f" x {c} {names[parent]}" if c != 1 else ""))
+        counts[key], how[key] = total, " + ".join(terms)
         return total
 
     for parent in tree:
         count(part_key(parent))
-    return counts, tops[0]
+    return counts, how, tops[0]
 
 
-def check_totals(drawings, bom):
-    """Where a parts list also gives the quantity per top assembly (Qty per
-    conveyor, Total qty), check it equals quantity per parent x how many of
-    that parent one top assembly needs."""
-    tree = {d: e["parts"] for d, e in bom.items()} or {d.drawing_no: d.parts for d in drawings}
-    counts, top = assembly_counts(tree)
+def _total_flags(tree, where):
+    counts, how, top = assembly_counts(tree)
     if top is None:
         return []
     flags = []
-    sources = [(no, e["parts"], "BOM") for no, e in sorted(bom.items())]
-    sources += [(d.drawing_no, d.parts, "drawing") for d in drawings]
-    for parent, lines, where in sources:
+    for parent, lines in sorted(tree.items()):
         n = counts.get(part_key(parent))
-        if n is None:
+        rows = [l for l in lines if l.total_qty is not None and l.qty]
+        if n is None or not rows:
             continue
-        for l in lines:
-            if l.total_qty is None:
-                continue
-            expected = l.qty * n
-            if l.total_qty != expected:
-                flags.append(Flag(parent, "total_mismatch", l.key,
-                                  f"{l.part_no}: the {where} gives {l.total_qty} per {top}, but "
-                                  f"{l.qty} per {parent} x {n} {parent} per {top} = {expected}",
-                                  f"{l.total_qty} per {top}" if where == "drawing" else "-",
-                                  f"{l.total_qty} per {top}" if where == "BOM" else "-"))
+        wrong = [l for l in rows if l.total_qty != l.qty * n]
+        if not wrong:
+            continue
+        implied = {l.total_qty / l.qty for l in rows}
+        explain = f"{how[part_key(parent)]} = {n}" if part_key(parent) in how else f"{n}"
+        if len(wrong) == len(rows) and len(implied) == 1 and len(rows) > 1:
+            # every row is off the same way: the count of this assembly is the problem
+            c = implied.pop()
+            c = int(c) if c == int(c) else round(c, 2)
+            flags.append(Flag(parent, "total_mismatch", None,
+                              f"Every extended quantity in the {where} for {parent} assumes {c} {parent} "
+                              f"per {top}, but {explain}",
+                              f"{c} per {top}" if where == "drawing" else "-",
+                              f"{c} per {top}" if where == "BOM" else "-"))
+            continue
+        for l in wrong:
+            flags.append(Flag(parent, "total_mismatch", l.key,
+                              f"{l.part_no}: the {where} gives {l.total_qty} per {top}, but "
+                              f"{l.qty} per {parent} x {n} {parent} per {top} = {l.qty * n}"
+                              + (f" ({n} {parent} = {how[part_key(parent)]})"
+                                 if " + " in how.get(part_key(parent), "") else ""),
+                              f"{l.total_qty} per {top}" if where == "drawing" else "-",
+                              f"{l.total_qty} per {top}" if where == "BOM" else "-"))
+    return flags
+
+
+def check_totals(drawings, bom):
+    """Where a parts list also gives the quantity per top assembly (extended
+    qty, Qty per conveyor, Total qty), check each one equals quantity per
+    parent x how many of that parent one top assembly needs. The BOM is checked
+    against its own structure and the drawings against theirs, so a quantity
+    that differs between the two is reported once (as qty_mismatch) and not
+    again for every part below it."""
+    flags = _total_flags({no: e["parts"] for no, e in bom.items()}, "BOM")
+    if len(drawings) > 1:
+        flags += _total_flags({d.drawing_no: d.parts for d in drawings}, "drawing")
     return flags
 
 
