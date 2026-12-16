@@ -49,7 +49,7 @@ a { color: var(--blue); }
 .card header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .muted { color: var(--muted); }
 .tag { font-size: 12px; font-weight: 600; border-radius: 6px; padding: 2px 8px; background: #fff1e3; color: var(--warn); }
-.k-qty_mismatch, .k-missing_in_bom, .k-missing_on_drawing { background: #fdecea; color: var(--bad); }
+.k-qty_mismatch, .k-total_mismatch, .k-missing_in_bom, .k-missing_on_drawing { background: #fdecea; color: var(--bad); }
 .k-description_conflict { background: #f1ecfb; color: #5b3aa8; }
 .msg { margin: 8px 0 2px; font-weight: 500; }
 .help { margin: 0 0 10px; color: var(--muted); font-size: 13px; }

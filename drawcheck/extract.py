@@ -6,6 +6,10 @@ drawing has no boxed tables, or names its columns differently, it falls back
 to reading words by position: it finds the parts list header (Item, Part
 number, Qty and similar, matched the same way as BOM columns) and reads the
 rows under it, and finds the drawing number and revision in the text.
+A PDF with several sheets, each with its own drawing number and parts list
+(an assembly and its sub-assemblies), is read as one drawing per sheet; see
+read_sheets. When the parts list gives two quantities (per parent and per
+top assembly), the second is kept as total_qty.
 For scans, swap in Azure AI Document Intelligence (see read_with_azure),
 which returns the same tables from an image.
 """
@@ -15,7 +19,7 @@ from pathlib import Path
 
 import pdfplumber
 
-from .columns import IGNORE, _score, norm
+from .columns import IGNORE, PARENT_WORDS, TOTAL_WORDS, _score, norm
 from .models import Drawing, PartLine
 from .normalize import clean_rev, part_key, to_qty
 
@@ -81,23 +85,70 @@ def _classify(text):
     return (field, best) if best >= 0.6 else (None, 0.0)
 
 
-def header_columns(line):
-    """[(kind, x0, text)] for a header line, or None when it isn't one. At each word
-    it takes the best-scoring phrase of 1 to 3 words, the longer one on a tie,
-    so "Item Part number" splits into Item | Part number."""
-    cols, i = [], 0
-    while i < len(line):
+def _phrases(words):
+    """Split a run of header words into column names: at each word take the
+    best-scoring phrase of 1 to 4 words, the longer one on a tie, so a tightly
+    spaced "Item Part number" splits into Item | Part number."""
+    out, i = [], 0
+    while i < len(words):
         best = (0.0, 1, None)
-        for n in (1, 2, 3):
-            if i + n > len(line):
+        for n in (1, 2, 3, 4):
+            if i + n > len(words):
                 break
-            kind, sc = _classify(" ".join(w["text"] for w in line[i:i + n]))
+            kind, sc = _classify(" ".join(w["text"] for w in words[i:i + n]))
             if kind and sc >= best[0]:
                 best = (sc, n, kind)
         _, n, kind = best
-        text = " ".join(w["text"] for w in line[i:i + n])
-        cols.append((kind or "other", line[i]["x0"], text))
+        out.append((kind, words[i]["x0"], " ".join(w["text"] for w in words[i:i + n])))
         i += n
+    return out
+
+
+def _clusters(line):
+    """Group a line's words into cells: a gap wider than about two spaces starts a new cell."""
+    groups = [[line[0]]]
+    for prev, w in zip(line, line[1:]):
+        size = max(prev["bottom"] - prev["top"], 1)
+        if w["x0"] - prev["x1"] > 1.2 * size:
+            groups.append([w])
+        else:
+            groups[-1].append(w)
+    return groups
+
+
+def _quantity_roles(cols):
+    """With two or more quantity columns, the per-parent one stays qty and the
+    next becomes total_qty (per top assembly); any others are ignored."""
+    qty = [j for j, c in enumerate(cols) if c[0] == "qty"]
+    if len(qty) < 2:
+        return cols
+    words = {j: set(norm(cols[j][2]).split()) for j in qty}
+    main = (next((j for j in qty if words[j] & PARENT_WORDS), None)
+            or next((j for j in qty if not words[j] & TOTAL_WORDS), None) or qty[0])
+    cols = list(cols)
+    total_done = False
+    for j in qty:
+        if j != main:
+            kind = "other" if total_done else "total_qty"
+            cols[j] = (kind,) + cols[j][1:]
+            total_done = True
+    return cols
+
+
+def header_columns(line):
+    """[(kind, x0, text)] for a parts-list header line, or None when it isn't one."""
+    if not line:
+        return None
+    cols = []
+    for group in _clusters(line):
+        phrases = _phrases(group)
+        known = [p for p in phrases if p[0]]
+        if len(known) == 1:
+            # one header plus loose words ("Qty / conveyor"): one column
+            cols.append((known[0][0], group[0]["x0"], " ".join(w["text"] for w in group)))
+        else:
+            cols.extend((k or "other", x, t) for k, x, t in phrases)
+    cols = _quantity_roles(cols)
     kinds = [c[0] for c in cols]
     if "part_no" in kinds and "qty" in kinds and kinds.count("part_no") == 1:
         return cols
@@ -137,8 +188,12 @@ def find_parts(lines):
             if not part_no:
                 break
             item = cells.get(f"other{item_idx}", "") if item_idx is not None else ""
+            try:
+                total = to_qty(cells["total_qty"]) if cells.get("total_qty") else None
+            except ValueError:
+                total = None
             parts.append(PartLine(part_no=part_no, description=cells.get("description", ""),
-                                  qty=qty, item=item, source="drawing"))
+                                  qty=qty, item=item, source="drawing", total_qty=total))
         if parts:
             return parts, h
     return [], None
@@ -166,10 +221,14 @@ def find_title(text, part_keys, file_name):
         drawing_no = Path(file_name).stem
     title = ""
     for line in text.splitlines():
-        line = line.strip()
-        if (re.search(r"[A-Za-z]{3}", line) and drawing_no not in line
-                and not DWG_LABEL.search(line) and not REV_LABEL.search(line)):
-            title = line
+        # The title often shares a line with the number block ("Pump base  P-100 REV A").
+        line = CODE_THEN_REV.sub(" ", line)
+        line = DWG_LABEL.sub(" ", line)
+        line = REV_LABEL.sub(" ", line)
+        line = re.sub(r"\bSHEET\s+\d+\s*(OF\s*\d+)?", " ", line, flags=re.I)
+        line = line.replace(drawing_no, " ").strip(" /|-:\t")
+        if re.search(r"[A-Za-z]{3}", line):
+            title = re.sub(r"\s{2,}", " ", line)
             break
     return drawing_no.strip(), clean_rev(revision), title
 
@@ -188,23 +247,58 @@ def _from_words(pages, file_name: str) -> Drawing:
                    parts=parts, file=file_name)
 
 
+def _combine(tables_drawing, words_drawing):
+    if tables_drawing is None:
+        return words_drawing
+    if not tables_drawing.parts:
+        tables_drawing.parts = words_drawing.parts
+    return tables_drawing
+
+
+def _read_pages(pages, name):
+    try:
+        drawing = _from_tables([t for p in pages for t in p.extract_tables()], name)
+        if drawing.parts:
+            return drawing
+    except ValueError:
+        drawing = None
+    return _combine(drawing, _from_words(pages, name))
+
+
 def read_drawing(path: Path) -> Drawing:
+    """The whole PDF as one drawing."""
+    with pdfplumber.open(path) as pdf:
+        return _read_pages(pdf.pages, Path(path).name)
+
+
+def _own_number(text):
+    """The drawing number a sheet states for itself, or None."""
+    m = DWG_LABEL.search(text) or CODE_THEN_REV.search(text)
+    return m.group(1).strip() if m else None
+
+
+def read_sheets(path: Path) -> list:
+    """One drawing per sheet when the PDF holds several drawings (for example an
+    assembly on sheet 1 and its sub-assemblies on the next sheets). A sheet that
+    states no drawing number of its own, or the same one as the sheet before,
+    continues that drawing. A PDF with one drawing gives a list of one."""
     name = Path(path).name
     with pdfplumber.open(path) as pdf:
-        tables = []
-        for page in pdf.pages:
-            tables.extend(page.extract_tables())
-        try:
-            drawing = _from_tables(tables, name)
-            if drawing.parts:
-                return drawing
-        except ValueError:
-            drawing = None
-        fallback = _from_words(pdf.pages, name)
-    if drawing is None:
-        return fallback
-    drawing.parts = fallback.parts
-    return drawing
+        numbers = [_own_number(p.extract_text() or "") for p in pdf.pages]
+        if len(pdf.pages) < 2 or len({n for n in numbers if n}) < 2:
+            return [_read_pages(pdf.pages, name)]
+        groups = []
+        for i, (page, number) in enumerate(zip(pdf.pages, numbers)):
+            if groups and (not number or number == groups[-1][0]):
+                groups[-1][1].append(page)
+            else:
+                groups.append((number, [page], i))
+        drawings = []
+        for number, pages, first in groups:
+            d = _read_pages(pages, name)
+            d.page = first
+            drawings.append(d)
+        return drawings
 
 
 def read_with_azure(path: Path) -> Drawing:

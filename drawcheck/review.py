@@ -14,6 +14,7 @@ KIND_LABEL = {
     "qty_mismatch": "Quantity differs",
     "description_conflict": "Description differs",
     "no_bom": "No BOM",
+    "total_mismatch": "Total quantity differs",
 }
 
 

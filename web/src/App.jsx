@@ -10,6 +10,7 @@ const KIND_HELP = {
   qty_mismatch: "The drawing and the BOM give different quantities.",
   description_conflict: "One part number is described differently on different drawings.",
   no_bom: "No BOM lines were found for this drawing.",
+  total_mismatch: "The quantity per top assembly doesn't equal the quantity per parent times how many of that parent the top assembly uses.",
 };
 
 async function readError(res) {
@@ -337,12 +338,12 @@ export default function App() {
             <div className="tablewrap">
               <table>
                 <thead>
-                  <tr><th>Drawing</th><th>Title</th><th>Rev</th><th>BOM rev</th><th>Parts</th><th>Status</th></tr>
+                  <tr><th>Drawing</th><th>Sheet</th><th>Title</th><th>Rev</th><th>BOM rev</th><th>Parts</th><th>Status</th></tr>
                 </thead>
                 <tbody>
                   {result.drawings.map((d) => (
                     <tr key={d.drawing_no}>
-                      <td>{d.drawing_no}</td><td>{d.title}</td><td>{d.revision}</td>
+                      <td>{d.drawing_no}</td><td>{d.sheet || 1}</td><td>{d.title}</td><td>{d.revision}</td>
                       <td>{d.bom_revision || "-"}</td><td>{d.parts}</td>
                       <td><span className={`dot ${d.status}`} />{d.status === "ok" ? "Matches" : "Check"}</td>
                     </tr>

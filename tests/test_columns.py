@@ -54,7 +54,7 @@ def test_each_naming_style_is_mapped_by_rules(tmp_path):
         path = tmp_path / f"{style}.csv"
         _renamed(style).to_csv(path, index=False)
         got = suggest(load_table(path), use_llm=False)
-        assert got["mapping"] == names, style
+        assert got["mapping"] == {"total_qty": None, **names}, style
         assert _flags(path.read_bytes(), path.name) == EXPECTED, style
 
 

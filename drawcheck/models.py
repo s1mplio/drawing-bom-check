@@ -9,6 +9,7 @@ class PartLine:
     qty: int
     item: str = ""        # balloon / item number on the drawing
     source: str = ""      # "drawing" or "bom"
+    total_qty: int | None = None   # quantity per top assembly, when the list gives one
 
     @property
     def key(self) -> str:
@@ -24,12 +25,13 @@ class Drawing:
     material: str
     parts: list = field(default_factory=list)   # list[PartLine]
     file: str = ""
+    page: int = 0         # first page (sheet) of this drawing in its PDF
 
 
 @dataclass
 class Flag:
     drawing_no: str
-    kind: str             # stale_revision, missing_in_bom, missing_on_drawing, qty_mismatch, description_conflict
+    kind: str             # stale_revision, missing_in_bom, missing_on_drawing, qty_mismatch, description_conflict, total_mismatch
     part_key: str | None
     message: str
     drawing_value: str = ""

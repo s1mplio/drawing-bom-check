@@ -55,8 +55,8 @@ def read_bom(path, mapping=None):
         c = mapping.get(field)
         return df[c].fillna("").astype(str) if c else pd.Series([""] * len(df))
 
-    dwg, rev, part, desc, qty = (col(f) for f in ("drawing_no", "drawing_rev", "part_no",
-                                                  "description", "qty"))
+    dwg, rev, part, desc, qty, total = (col(f) for f in ("drawing_no", "drawing_rev", "part_no",
+                                                         "description", "qty", "total_qty"))
     per_drawing = bool(mapping.get("drawing_no"))
     out = defaultdict(lambda: {"revision": "", "parts": []})
     for i in range(len(df)):
@@ -71,7 +71,12 @@ def read_bom(path, mapping=None):
         entry = out[d]
         if rev[i].strip():
             entry["revision"] = clean_rev(rev[i])
-        entry["parts"].append(PartLine(part_no=p, description=desc[i].strip(), qty=q, source="bom"))
+        try:
+            t = to_qty(total[i]) if total[i].strip() else None
+        except ValueError:
+            t = None
+        entry["parts"].append(PartLine(part_no=p, description=desc[i].strip(), qty=q,
+                                       source="bom", total_qty=t))
     if not out:
         raise ValueError("No BOM rows had both a drawing number and a part number" if per_drawing
                          else "No BOM rows had a part number")

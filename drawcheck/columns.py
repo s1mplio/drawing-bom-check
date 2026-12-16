@@ -19,6 +19,7 @@ FIELDS = {
     "part_no": {"label": "Part number", "required": True},
     "description": {"label": "Description", "required": False},
     "qty": {"label": "Quantity", "required": True},
+    "total_qty": {"label": "Quantity per top assembly", "required": False},
 }
 
 SYNONYMS = {
@@ -37,8 +38,18 @@ SYNONYMS = {
                     "title", "text", "short text", "item text"],
     "qty": ["qty", "quantity", "qty per", "quantity per", "qty per assembly", "qty per assy",
             "qty req", "required qty", "count", "no off", "nos", "usage", "component quantity",
-            "qty required", "per assy"],
+            "qty required", "per assy", "qty per parent", "quantity per parent", "qty parent",
+            "per parent", "qty each"],
+    "total_qty": ["total qty", "qty total", "total quantity", "total", "extended qty", "ext qty",
+                  "extended quantity", "qty per top", "qty per top assembly", "qty per end item",
+                  "rollup qty", "cumulative qty", "overall qty"],
 }
+
+# In a multi-level BOM the quantity column is the one per parent. A second
+# quantity column named "Qty per <something else>" (per conveyor, per machine)
+# is taken as the quantity per top assembly.
+PARENT_WORDS = {"parent", "each", "assy", "assembly", "ea"}
+TOTAL_WORDS = {"total", "ext", "extended", "cumulative", "rollup", "overall"}
 
 # Words that look close but mean something else (balloon position, unit of measure).
 IGNORE = {"item", "pos", "position", "find no", "find number", "uom", "unit", "units",
@@ -79,7 +90,7 @@ def _numeric_share(series):
 
 def _fits(field, series):
     """A content check, so 'Qty' full of text or a numeric 'Code' don't slip through."""
-    if field == "qty":
+    if field in ("qty", "total_qty"):
         return _numeric_share(series) >= 0.8
     if field == "drawing_rev":
         vals = [str(v).strip() for v in series.dropna().head(50) if str(v).strip()]
@@ -118,6 +129,14 @@ def rule_mapping(df: pd.DataFrame):
                    and _numeric_share(df[c]) >= 0.9]
         if len(numeric) == 1:
             mapping["qty"] = numeric[0]
+            used.add(numeric[0])
+    if mapping["total_qty"] is None and mapping["qty"] is not None:
+        for col in df.columns:
+            words = _tokens(norm(col))
+            if (col not in used and _score(col, "qty") > 0 and "per" in words
+                    and not words & PARENT_WORDS and _fits("total_qty", df[col])):
+                mapping["total_qty"] = col
+                break
     return mapping
 
 
@@ -174,7 +193,8 @@ def suggest(df: pd.DataFrame, use_llm=None):
     mapping = rule_mapping(df)
     method = {}
     for f, col in mapping.items():
-        method[f] = None if col is None else ("name" if _score(col, f) > 0 else "content")
+        named = _score(col, f) > 0 or (f == "total_qty" and _score(col, "qty") > 0) if col else False
+        method[f] = None if col is None else ("name" if named else "content")
     if use_llm is None:
         use_llm = bool(os.environ.get("LLM_API_KEY"))
     missing = [f for f, c in mapping.items() if c is None]

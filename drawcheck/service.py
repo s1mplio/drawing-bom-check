@@ -2,10 +2,10 @@
 from pathlib import Path
 
 from .bom import ANY_DRAWING, read_bom
-from .checks import run_checks
+from .checks import check_totals, run_checks
 from .crops import crop_for_flag
 from .evaluate import score
-from .extract import read_drawing
+from .extract import read_sheets
 from .graph import PartsGraph
 from .review import KIND_LABEL
 
@@ -17,26 +17,28 @@ def check_files(pdf_paths, bom_path, ground_truth=None, mapping=None):
     by_file = {}
     for path in sorted(pdf_paths, key=lambda p: Path(p).name):
         try:
-            d = read_drawing(path)
+            sheets = read_sheets(path)
         except Exception as exc:  # one bad PDF should not stop the rest
             errors.append(f"{Path(path).name}: could not read it ({exc})")
             continue
-        drawings.append(d)
-        by_file[d.drawing_no] = path
+        for d in sheets:
+            drawings.append(d)
+            by_file[d.drawing_no] = (path, d.page)
 
     bom = read_bom(bom_path, mapping)
     if ANY_DRAWING in bom:
         if len(drawings) > 1:
-            raise ValueError("This BOM has no drawing number column, so it can only be checked "
-                             "against one drawing at a time. Upload one drawing, or pick the "
-                             "drawing number column.")
+            raise ValueError("This BOM has no drawing number (or parent) column, so it can only be "
+                             "checked against one drawing at a time, and the PDFs hold "
+                             f"{len(drawings)}. Upload one drawing, or pick the column that says "
+                             "which drawing or parent assembly each row belongs to.")
         bom = {d.drawing_no: bom[ANY_DRAWING] for d in drawings}
 
     graph = PartsGraph()
     for d in drawings:
         graph.add_drawing(d, bom.get(d.drawing_no))
 
-    flags = run_checks(graph)
+    flags = run_checks(graph) + check_totals(drawings, bom)
 
     no_drawing = sorted(set(bom) - {d.drawing_no for d in drawings})
 
@@ -46,7 +48,7 @@ def check_files(pdf_paths, bom_path, ground_truth=None, mapping=None):
         crop = None
         if f.drawing_no in by_file:
             try:
-                crop = crop_for_flag(by_file[f.drawing_no], f)
+                crop = crop_for_flag(*by_file[f.drawing_no], f)
             except Exception:
                 crop = None
         flag_out.append({
@@ -61,7 +63,7 @@ def check_files(pdf_paths, bom_path, ground_truth=None, mapping=None):
     drawing_out = [{
         "drawing_no": d.drawing_no, "title": d.title, "revision": d.revision,
         "bom_revision": graph.drawings[d.drawing_no]["bom_revision"],
-        "file": d.file, "parts": len(d.parts),
+        "file": d.file, "sheet": d.page + 1, "parts": len(d.parts),
         "status": "flagged" if d.drawing_no in flagged else "ok",
     } for d in drawings]
 

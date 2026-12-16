@@ -19,10 +19,13 @@ def _png_b64(page, bbox, resolution=110):
     return base64.b64encode(buf.getvalue()).decode()
 
 
-def crop_for_flag(pdf_path, flag):
-    """Return a base64 PNG of the row that backs the flag, or None."""
+def crop_for_flag(pdf_path, page_no, flag=None):
+    """Return a base64 PNG of the row that backs the flag, or None.
+    page_no is the drawing's sheet in the PDF (0 for the first)."""
+    if flag is None:                      # old call: crop_for_flag(pdf_path, flag)
+        page_no, flag = 0, page_no
     with pdfplumber.open(pdf_path) as pdf:
-        page = pdf.pages[0]
+        page = pdf.pages[page_no]
         tables = page.find_tables()
         for table in tables:
             rows = table.extract()
